@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Narrator</title>
+<style>
+:root{
+  --bg:#f6f5f1;--card:#ffffff;--ink:#1d1d1f;--mute:#6e6e73;--line:#e4e2db;
+  --accent:#2f6fed;--ok:#1f9d55;--warn:#d9822b;--hi:#fff0b3;--done:#a3a3a8;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141416;--card:#1e1e21;--ink:#f2f2f3;--mute:#9a9aa0;--line:#2e2e33;
+    --accent:#6c9bff;--ok:#3ccf7a;--warn:#f0a050;--hi:#4a4220;--done:#6a6a70;}
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",sans-serif}
+main{max-width:820px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:1.5rem;margin:8px 0 2px}
+.sub{color:var(--mute);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+label{display:block;font-weight:600;margin-bottom:6px}
+textarea{width:100%;min-height:220px;resize:vertical;border:1px solid var(--line);border-radius:12px;
+  padding:12px;font:inherit;background:var(--bg);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 18px;margin:14px 0}
+.grid label{font-weight:500;font-size:.9rem;color:var(--mute);margin:0 0 3px}
+select,input[type=range]{width:100%}
+select{padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:.92rem;color:var(--ink);font-weight:400}
+.check input{margin-top:5px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  padding:12px 18px;border-radius:12px;cursor:pointer;min-height:46px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.note{color:var(--mute);font-size:.88rem;margin:10px 0 0}
+.warn{color:var(--warn)}
+[hidden]{display:none!important}
+
+.status{display:flex;align-items:center;gap:10px;font-weight:600}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--mute);flex:none}
+.dot.speaking{background:var(--accent)}
+.dot.listening{background:var(--ok);animation:pulse 1.2s infinite}
+.dot.paused,.dot.waiting{background:var(--warn)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(31,157,85,.5)}100%{box-shadow:0 0 0 14px rgba(31,157,85,0)}}
+.heard{color:var(--mute);font-size:.9rem;min-height:1.4em;margin-top:6px}
+.progress{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:12px 0}
+.progress div{height:100%;width:0;background:var(--accent);transition:width .25s}
+.big{font-size:1.9rem;line-height:1.4;padding:10px 4px;min-height:3.6em}
+.big mark{background:var(--hi);color:inherit;border-radius:6px;padding:0 4px;font-weight:700}
+.say{color:var(--mute);font-size:.9rem}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.controls button{flex:1 1 110px}
+.panel{position:relative;max-height:38vh;overflow:auto;white-space:pre-wrap;padding:10px 12px;
+  border:1px solid var(--line);border-radius:12px;background:var(--bg);line-height:1.9}
+.panel span{cursor:pointer;border-radius:4px}
+.panel span.done{color:var(--done)}
+.panel span.cur{background:var(--hi)}
+.stats{color:var(--mute);font-size:.85rem;margin-top:10px}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 6px;font-size:.85em}
+</style>
+</head>
+<body>
+<main>
+  <h1>Echo Narrator</h1>
+  <p class="sub">Write at your own pace. Say the last word you wrote, and the next words arrive instantly.</p>
+
+  <section id="setup" class="card">
+    <label for="src">Paste the text you need to copy</label>
+    <textarea id="src" placeholder="Paste your chapter, notes or answer here…"></textarea>
+
+    <div class="grid">
+      <div><label for="lang">Language</label>
+        <select id="lang">
+          <option value="en-IN">English (India)</option>
+          <option value="en-US">English (US)</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="hi-IN">हिन्दी (Hindi)</option>
+        </select></div>
+      <div><label for="voiceSel">Narrator voice</label><select id="voiceSel"></select></div>
+      <div><label for="rate">Narrator speed: <b id="rateV"></b></label>
+        <input type="range" id="rate" min="0.6" max="1.3" step="0.05" value="0.85"></div>
+      <div><label for="secs">Chunk size (seconds of writing): <b id="secsV"></b></label>
+        <input type="range" id="secs" min="3" max="12" step="0.5" value="6"></div>
+      <div><label for="guard">Echo guard (ms, speaker mode): <b id="guardV"></b></label>
+        <input type="range" id="guard" min="300" max="1600" step="50" value="900"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="hp">
+      <span>I am using headphones. The mic will not hear the narrator, so you can answer even while it is still talking.</span></label>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="auto" checked>
+      <span>If I stay silent for long, repeat the chunk automatically.</span></label>
+
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="startBtn">Start narration</button>
+      <button id="resumeBtn" hidden>Resume where I stopped</button>
+    </div>
+    <p class="note" id="support"></p>
+    <p class="note">How it works: the narrator reads a few words. You write them, then say the <b>last word you wrote</b>. The app hears it, finds your place in the text and reads the next words. No button, no waiting.</p>
+  </section>
+
+  <section id="session" hidden>
+    <div class="card">
+      <div class="status"><span class="dot" id="dot"></span><span id="stateTxt">Starting…</span></div>
+      <div class="heard" id="heard"></div>
+      <div class="progress"><div id="bar"></div></div>
+      <div class="big" id="big"></div>
+      <div class="say" id="say"></div>
+      <div class="controls">
+        <button id="bBack">◀ Back <kbd>B</kbd></button>
+        <button id="bRep">↻ Repeat <kbd>R</kbd></button>
+        <button id="bNext">Skip ▶ <kbd>Space</kbd></button>
+        <button id="bPause">Pause <kbd>P</kbd></button>
+        <button id="bStop">Stop</button>
+      </div>
+      <p class="stats" id="stats"></p>
+      <p class="note">Voice commands: say <b>repeat</b>, <b>back</b>, <b>pause</b>, <b>resume</b> (Hindi: <b>dobara</b>, <b>peeche</b>, <b>ruko</b>, <b>chalo</b>).</p>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="showText" checked><span>Show full text (click any word to jump there)</span></label>
+      <div class="panel" id="panel" style="margin-top:10px"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* =========================================================
+   Echo Narrator: closed-loop dictation, no generative AI.
+   Loop:  TTS speaks chunk -> echo guard -> student writes ->
+          student says last word -> fuzzy match inside the chunk ->
+          advance, update pace model -> TTS speaks next chunk.
+   ========================================================= */
+
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const synth = window.speechSynthesis;
+const KEY = 'echo-narrator-v1';
+
+const WEAK = new Set(('a an the of to in on at by for and or but with as is are was were that this from into its ' +
+  'their his her which than then if so be का की के में से और को पर है हैं ने').split(' '));
+
+/* ---------- state ---------- */
+const S = {lang:'en-IN', rate:.85, secs:6, guard:900, hp:false, auto:true};
+let srcText = '', tok = [], pos = -1, cs = 0, ce = 0;
+let state = 'IDLE';
+let speed = 2.5;                // writing speed, characters per second (learned)
+let allWords = [], consumed = 0;
+let listenStart = 0, speakToken = 0, repeats = 0;
+let pending = null, watchdog = null, safety = null;
+let rec = null, recOn = false, voice = null, wake = null;
+let sp = [], painted = -1, curA = -1, curB = -1;
+
+/* ---------- text processing ---------- */
+const norm = s => s.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+const words = t => t.toLowerCase().split(/\s+/).map(norm).filter(Boolean);
+
+function tokenize(text){
+  const re = /\p{N}+(?:[.,]\p{N}+)+(?![\p{L}])|[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
+  const out = []; let m;
+  while ((m = re.exec(text))) out.push({raw:m[0], norm:norm(m[0]), s:m.index, e:m.index+m[0].length, brk:0, weak:false});
+  for (let i = 0; i < out.length; i++){
+    const gap = text.slice(out[i].e, i+1 < out.length ? out[i+1].s : text.length);
+    out[i].brk = /[.!?।\n]/.test(gap) ? 2 : /[,;:()\u2014\u2013"“”]/.test(gap) ? 1 : 0;
+    out[i].weak = WEAK.has(out[i].norm);
+  }
+  return out;
+}
+
+/* ---------- similarity: edit distance + sound-alike ---------- */
+const phCache = new Map();
+function phon(w){
+  if (!/^[a-z]+$/.test(w)) return w;
+  let r = phCache.get(w); if (r !== undefined) return r;
+  r = w.replace(/ph/g,'f').replace(/ck/g,'k').replace(/kn/g,'n').replace(/wr/g,'r')
+       .replace(/th/g,'t').replace(/c(?=[eiy])/g,'s').replace(/c/g,'k').replace(/q/g,'k')
+       .replace(/x/g,'ks').replace(/z/g,'s').replace(/v/g,'w');
+  r = r[0] + r.slice(1).replace(/[aeiouyh]/g,'');
+  r = r.replace(/(.)\1+/g,'$1');
+  phCache.set(w, r); return r;
+}
+function lev(a, b){
+  const n = a.length, m = b.length;
+  let prev = Array.from({length:m+1}, (_, j) => j), cur = new Array(m+1);
+  for (let i = 1; i <= n; i++){
+    cur[0] = i;
+    for (let j = 1; j <= m; j++)
+      cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    [prev, cur] = [cur, prev];
+  }
+  return prev[m];
+}
+function sim(a, b){
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const L = Math.max(a.length, b.length);
+  let s = 1 - lev(a, b) / L;
+  if (L <= 3) s = Math.min(s, .5);                       // short words must match exactly
+  if (a.length >= 4 && b.length >= 4){
+    if (phon(a) === phon(b)) s = Math.max(s, .88);       // sounds alike (accent tolerance)
+    if ((a.startsWith(b) || b.startsWith(a)) && Math.abs(a.length-b.length) <= 2) s = Math.max(s, .8); // plural/suffix
+  }
+  return s;
+}
+
+/* ---------- chunk builder: cut at natural phrase boundaries ---------- */
+const target = () => Math.round(Math.min(110, Math.max(12, speed * S.secs)));
+function buildChunk(s){
+  const T = target(); let e = s;
+  for (let i = s; i < tok.length; i++){
+    e = i;
+    const len = tok[i].e - tok[s].s;
+    if (tok[i].brk === 2 && len >= T*.45) break;
+    if (tok[i].brk === 1 && len >= T*.7) break;
+    if (len >= T){ if (!tok[i].weak) break; if (len >= T*1.6) break; }  // never end on "the", "of"…
+  }
+  return [s, e];
+}
+function chunkText(){
+  const t = /^[.,;:!?।"”’)\]]+/.exec(srcText.slice(tok[ce].e));
+  return srcText.slice(tok[cs].s, tok[ce].e + (t ? t[0].length : 0));
+}
+
+/* ---------- locating the student: fuzzy match inside the current chunk ---------- */
+function bestMatch(fresh){
+  const m = Math.min(3, fresh.length); if (!m) return null;
+  const tail = fresh.slice(-m);
+  let best = null;
+  for (let i = cs; i <= ce; i++){
+    const base = sim(tail[m-1], tok[i].norm);
+    if (base < .72) continue;
+    let ctx = 0;
+    if (m > 1){
+      let c = 0, w = 0;
+      for (let j = 1; j < m; j++){
+        if (i-j < 0) break;
+        c += sim(tail[m-1-j], tok[i-j].norm) / (j+1); w += 1 / (j+1);
+      }
+      ctx = w ? c / w : 0;
+    }
+    const score = base + .12*ctx + (i === ce ? .15 : 0) - .02*(ce - i);   // prior: student echoes the END
+    if (!best || score > best.score) best = {i, base, score};
+  }
+  return best;
+}
+
+/* ---------- narrator (TTS) ---------- */
+function speakChunk(){
+  const token = ++speakToken;
+  clearTimers();
+  state = 'SPEAKING'; setStatus(); paintCur();
+  consumed = allWords.length;                      // ignore anything heard before this moment
+  const text = chunkText();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = S.lang; u.rate = S.rate; if (voice) u.voice = voice;
+  const done = () => {
+    if (token !== speakToken) return;
+    clearTimeout(safety);
+    listenStart = performance.now();               // real end of narration (for pace measurement)
+    setTimeout(() => { if (token === speakToken) beginListening(); }, S.hp ? 0 : S.guard);
+  };
+  u.onend = done; u.onerror = done;
+  const go = () => synth.speak(u);
+  if (synth.speaking || synth.pending){ synth.cancel(); setTimeout(go, 40); } else go();
+  safety = setTimeout(() => { if (token === speakToken && state === 'SPEAKING'){ synth.cancel(); done(); } },
+                      3500 + text.length * 150 / S.rate);
+}
+function beginListening(){
+  if (state !== 'SPEAKING') return;
+  state = 'LISTENING';
+  if (!S.hp) consumed = allWords.length;          // drop the narrator's own voice, which the ASR hears late
+  setStatus(); armWatchdog();
+}
+
+/* ---------- loop control ---------- */
+function next(){
+  if (pos >= tok.length - 1){ finish(); return; }
+  [cs, ce] = buildChunk(pos + 1);
+  speakChunk();
+}
+function advance(i, manual){
+  clearTimers();
+  if (!manual && state === 'LISTENING' && i >= cs){
+    const dt = (performance.now() - listenStart) / 1000 - 0.5;     // minus recognition latency
+    const chars = tok[i].e - tok[cs].s;
+    if (dt > 0.5 && dt < 45) speed = speed*.65 + (chars/dt)*.35;   // adaptive pace model (EMA)
+  }
+  pos = i; repeats = 0; consumed = allWords.length;
+  try { localStorage.setItem(KEY+'.pos', String(pos)); localStorage.setItem(KEY+'.speed', String(speed)); } catch {}
+  paintDone(); next();
+}
+function goBack(){
+  const len = ce - cs + 1;
+  pos = Math.max(-1, cs - 1 - len); repeats = 0; paintDone(); next();
+}
+function pause(){
+  clearTimers(); speakToken++; synth.cancel();
+  state = 'PAUSED'; setStatus();
+}
+function resume(){ repeats = 0; speakChunk(); }
+function finish(){
+  clearTimers(); state = 'DONE'; setStatus(); paintDone();
+  const u = new SpeechSynthesisUtterance(S.lang.startsWith('hi') ? 'समाप्त' : 'Finished. Well done.');
+  u.lang = S.lang; if (voice) u.voice = voice; synth.cancel(); synth.speak(u);
+}
+function clearTimers(){ clearTimeout(watchdog); clearTimeout(safety); if (pending){ clearTimeout(pending.t); pending = null; } }
+function armWatchdog(){
+  clearTimeout(watchdog);
+  if (!S.auto || !recOn) return;
+  const expected = (tok[ce].e - tok[cs].s) / Math.max(speed, .8);
+  const ms = (expected*2.5 + 4) * (1 + repeats*.5) * 1000;
+  watchdog = setTimeout(() => {
+    if (state !== 'LISTENING') return;
+    if (repeats < 2){ repeats++; speakChunk(); } else { state = 'WAITING'; setStatus(); }
+  }, ms);
+}
+
+/* ---------- listening (speech recognition) ---------- */
+const CMD = new Map([['repeat','rep'],['again','rep'],['dobara','rep'],['दोबारा','rep'],
+  ['back','back'],['previous','back'],['peeche','back'],['पीछे','back'],
+  ['pause','pause'],['ruko','pause'],['रुको','pause'],
+  ['resume','res'],['continue','res'],['chalo','res'],['चलो','res']]);
+
+function onResult(e){
+  const res = e.results;
+  let prior = [];
+  for (let r = 0; r < res.length - 1; r++) prior = prior.concat(words(res[r][0].transcript));
+  const last = res[res.length - 1];
+  allWords = prior.concat(words(last[0].transcript));
+  $('heard').textContent = allWords.slice(-7).join(' ');
+  if (consumed > allWords.length) consumed = allWords.length;
+
+  const listening = state === 'LISTENING' || state === 'WAITING' || (state === 'SPEAKING' && S.hp);
+  if (!listening && state !== 'PAUSED') return;
+
+  const fresh0 = allWords.slice(consumed);
+  if (!fresh0.length) return;
+
+  if (state !== 'PAUSED'){
+    // try every recognition alternative, keep the best alignment
+    let best = null;
+    for (let a = 0; a < last.length; a++){
+      const f = prior.concat(words(last[a].transcript)).slice(consumed);
+      const b = bestMatch(f);
+      if (b && (!best || b.score > best.score)) best = b;
+    }
+    if (best){
+      if (best.i === ce || last.isFinal){ advance(best.i); }
+      else {                                       // mid-chunk echo: wait briefly to confirm it is stable
+        if (pending && pending.i === best.i) return;
+        if (pending) clearTimeout(pending.t);
+        const i = best.i;
+        pending = {i, t: setTimeout(() => { pending = null; advance(i); }, 650)};
+      }
+      return;
+    }
+  }
+  // no match with the text: maybe a voice command
+  if (fresh0.length <= 3){
+    const c = CMD.get(fresh0[fresh0.length-1]);
+    if (c){
+      if (state === 'PAUSED' && c !== 'res') return;
+      if (state !== 'PAUSED' && c === 'res') return;
+      consumed = allWords.length;
+      if (c === 'rep') { repeats = 0; speakChunk(); }
+      else if (c === 'back') goBack();
+      else if (c === 'pause') pause();
+      else if (c === 'res') resume();
+    }
+  }
+}
+function startRec(){
+  if (!SR) return;
+  recOn = true;
+  rec = new SR();
+  rec.lang = S.lang; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
+  rec.onresult = onResult;
+  rec.onstart = () => { allWords = []; consumed = 0; };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
+      recOn = false; $('heard').textContent = 'Microphone blocked. Allow it in the browser, or use Space / Skip.';
+    } else if (e.error === 'network'){
+      $('heard').textContent = 'Speech recognition needs an internet connection in Chrome.';
+    }
+  };
+  rec.onend = () => { allWords = []; consumed = 0; if (recOn) setTimeout(() => { try { rec.start(); } catch {} }, 60); };
+  try { rec.start(); } catch {}
+}
+function stopRec(){ recOn = false; try { rec && rec.abort(); } catch {} }
+
+/* ---------- UI ---------- */
+function setStatus(){
+  const map = {SPEAKING:['speaking','Narrating…'], LISTENING:['listening','Your turn. Write, then say the last word you wrote.'],
+    PAUSED:['paused','Paused. Say “resume” or press P.'], WAITING:['waiting','Waiting for you. Say “repeat” or press Space.'],
+    DONE:['','Finished. 🎉'], IDLE:['','']};
+  const [cls, txt] = map[state] || ['',''];
+  $('dot').className = 'dot ' + cls; $('stateTxt').textContent = txt;
+  const T = target();
+  $('stats').textContent = `Learned writing speed ≈ ${speed.toFixed(1)} characters/second · next chunk ≈ ${T} characters · word ${Math.max(0,pos+1)} of ${tok.length}`;
+  if (state === 'SPEAKING' || state === 'LISTENING' || state === 'WAITING' || state === 'PAUSED') drawBig();
+}
+function drawBig(){
+  const big = $('big'); big.textContent = '';
+  const pre = srcText.slice(tok[cs].s, tok[ce].s);
+  const t = /^[.,;:!?।"”’)\]]+/.exec(srcText.slice(tok[ce].e));
+  big.appendChild(document.createTextNode(pre));
+  const m = document.createElement('mark'); m.textContent = tok[ce].raw; big.appendChild(m);
+  if (t) big.appendChild(document.createTextNode(t[0]));
+  $('say').textContent = 'Say this word when you finish writing: “' + tok[ce].raw + '”';
+}
+function renderText(){
+  const p = $('panel'); p.textContent = ''; sp = [];
+  const frag = document.createDocumentFragment(); let last = 0;
+  tok.forEach((t, i) => {
+    if (t.s > last) frag.appendChild(document.createTextNode(srcText.slice(last, t.s)));
+    const s = document.createElement('span'); s.textContent = t.raw; s.dataset.i = i;
+    frag.appendChild(s); sp.push(s); last = t.e;
+  });
+  if (last < srcText.length) frag.appendChild(document.createTextNode(srcText.slice(last)));
+  p.appendChild(frag);
+}
+function paintDone(){
+  while (painted < pos){ painted++; sp[painted] && sp[painted].classList.add('done'); }
+  while (painted > pos){ sp[painted] && sp[painted].classList.remove('done'); painted--; }
+  $('bar').style.width = ((pos + 1) / tok.length * 100) + '%';
+}
+function paintCur(){
+  for (let i = curA; i >= 0 && i <= curB; i++) sp[i] && sp[i].classList.remove('cur');
+  curA = cs; curB = ce;
+  for (let i = cs; i <= ce; i++) sp[i] && sp[i].classList.add('cur');
+  const p = $('panel'), el = sp[cs];
+  if (el && !p.parentElement.hidden) p.scrollTo({top: Math.max(0, el.offsetTop - p.clientHeight/2), behavior:'smooth'});
+}
+
+/* ---------- start / stop ---------- */
+function readSettings(){
+  S.lang = $('lang').value; S.rate = +$('rate').value; S.secs = +$('secs').value;
+  S.guard = +$('guard').value; S.hp = $('hp').checked; S.auto = $('auto').checked;
+  $('rateV').textContent = S.rate.toFixed(2) + '×'; $('secsV').textContent = S.secs + ' s'; $('guardV').textContent = S.guard;
+}
+async function lockScreen(){ try { wake = await navigator.wakeLock.request('screen'); } catch {} }
+function start(resumeFlag){
+  readSettings(); pickVoice();
+  srcText = $('src').value.replace(/\r\n?/g, '\n').trim();
+  tok = tokenize(srcText);
+  if (tok.length < 2){ alert('Please paste some text first.'); return; }
+  let saved = -1;
+  if (resumeFlag){ try { saved = parseInt(localStorage.getItem(KEY+'.pos'), 10); } catch {} }
+  pos = Number.isFinite(saved) ? Math.min(Math.max(saved, -1), tok.length - 2) : -1;
+  try {
+    localStorage.setItem(KEY+'.text', srcText);
+    localStorage.setItem(KEY+'.settings', JSON.stringify(S));
+    const sv = parseFloat(localStorage.getItem(KEY+'.speed')); if (resumeFlag && sv > 0.5 && sv < 15) speed = sv;
+  } catch {}
+  $('setup').hidden = true; $('session').hidden = false;
+  painted = -1; curA = curB = -1; repeats = 0;
+  renderText(); paintDone();
+  startRec(); lockScreen();
+  next();                                       // first narration happens inside the click, so TTS is allowed
+}
+function stop(){
+  clearTimers(); speakToken++; synth.cancel(); stopRec(); state = 'IDLE';
+  try { wake && wake.release(); } catch {}
+  $('session').hidden = true; $('setup').hidden = false; checkSaved();
+}
+
+/* ---------- voices ---------- */
+function fillVoices(){
+  const vs = synth.getVoices(), pre = S.lang.split('-')[0].toLowerCase();
+  let list = vs.filter(v => v.lang.toLowerCase().replace('_','-').startsWith(pre));
+  if (!list.length) list = vs;
+  const sel = $('voiceSel'); sel.innerHTML = '';
+  list.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')'; sel.appendChild(o); });
+  const exact = list.find(v => v.lang.replace('_','-').toLowerCase() === S.lang.toLowerCase());
+  if (exact) sel.value = exact.name;
+  pickVoice();
+}
+function pickVoice(){ voice = synth.getVoices().find(v => v.name === $('voiceSel').value) || null; }
+
+function checkSaved(){
+  try {
+    const t = localStorage.getItem(KEY+'.text'), p = parseInt(localStorage.getItem(KEY+'.pos'), 10);
+    const same = t && t === $('src').value.replace(/\r\n?/g,'\n').trim();
+    $('resumeBtn').hidden = !(same && Number.isFinite(p) && p >= 0);
+  } catch {}
+}
+
+/* ---------- wiring ---------- */
+['rate','secs','guard','hp','auto'].forEach(id => $(id).addEventListener('input', readSettings));
+$('lang').addEventListener('change', () => { readSettings(); fillVoices(); });
+$('voiceSel').addEventListener('change', pickVoice);
+$('src').addEventListener('input', checkSaved);
+$('startBtn').onclick = () => start(false);
+$('resumeBtn').onclick = () => start(true);
+$('bRep').onclick = () => { repeats = 0; if (state !== 'IDLE' && state !== 'DONE') speakChunk(); };
+$('bBack').onclick = goBack;
+$('bNext').onclick = () => { if (state !== 'IDLE' && state !== 'DONE') advance(ce, true); };
+$('bPause').onclick = () => { state === 'PAUSED' ? resume() : pause(); $('bPause').firstChild.textContent = state === 'PAUSED' ? 'Resume ' : 'Pause '; };
+$('bStop').onclick = stop;
+$('showText').addEventListener('change', e => { $('panel').hidden = !e.target.checked; });
+$('panel').addEventListener('click', e => {
+  const i = e.target.dataset && e.target.dataset.i;
+  if (i === undefined || state === 'IDLE') return;
+  pos = +i - 1; repeats = 0; consumed = allWords.length; paintDone(); next();
+});
+document.addEventListener('keydown', e => {
+  if ($('session').hidden || /^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); $('bNext').click(); }
+  else if (k === 'r') $('bRep').click();
+  else if (k === 'b') $('bBack').click();
+  else if (k === 'p') $('bPause').click();
+});
+if (synth) synth.onvoiceschanged = fillVoices;
+
+/* ---------- init ---------- */
+try {
+  const st = JSON.parse(localStorage.getItem(KEY+'.settings') || 'null');
+  if (st){ $('lang').value = st.lang; $('rate').value = st.rate; $('secs').value = st.secs;
+           $('guard').value = st.guard; $('hp').checked = !!st.hp; $('auto').checked = st.auto !== false; }
+  const t = localStorage.getItem(KEY+'.text'); if (t) $('src').value = t;
+} catch {}
+readSettings(); fillVoices(); checkSaved();
+if (!SR){
+  $('support').className = 'note warn';
+  $('support').textContent = 'This browser has no speech recognition. Use Chrome or Edge for echo-back mode. Without it you can still use the narrator with the Skip button or Space key.';
+} else {
+  $('support').textContent = 'Tip: Chrome or Edge works best. Chrome sends the microphone audio to Google, so it needs internet.';
+}
+})();
+</script>
+</body>
+</html>

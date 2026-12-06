@@ -1,0 +1,855 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Orbital Atlas</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: one full-height viewer. A rounded 3D stage on the left, a scrolling control sheet on the right.
+   On phones the stage sits on top and the sheet scrolls below it. One deliberate dark look, like a night-sky observatory. */
+:root {
+  --bg: #060a12;
+  --panel: #0b1220;
+  --panel-2: #111a2d;
+  --line: #1f2b46;
+  --fg: #e8edf7;
+  --muted: #8fa0bf;
+  --accent: #a8c1ff;
+  --pos: #ffb454;
+  --neg: #4fc3ff;
+  --s1: #ffd36e;
+  --s2: #ff7e5f;
+  --s3: #4fd1ff;
+  --s4: #b99cff;
+  --font-display: 'Syne', 'Trebuchet MS', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+*, *::before, *::after { box-sizing: border-box; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app {
+  height: 100%;
+  padding-inline: 16px;
+  padding-block: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 16px;
+}
+@media (max-width: 880px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(300px, 56%) minmax(0, 1fr); }
+}
+
+/* ---------- Stage ---------- */
+.stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #060a12;
+}
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ringlab {
+  position: absolute; left: 0; top: 0;
+  font-family: var(--font-mono); font-size: 11px; line-height: 1;
+  padding: 3px 6px; border-radius: 4px;
+  background: rgba(6, 10, 18, 0.72);
+  border: 1px solid currentColor;
+  white-space: nowrap;
+  will-change: transform;
+}
+.hud {
+  position: absolute; inset: 10px 10px auto 10px;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+.hudgroup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hudlabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.hbtn {
+  min-width: 32px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(11, 18, 32, 0.82);
+  color: var(--fg); cursor: pointer;
+  font-family: var(--font-mono); font-size: 12px;
+}
+.hbtn:hover { border-color: var(--accent); }
+.hbtn[aria-pressed="true"] { background: var(--accent); color: #0a1020; border-color: var(--accent); }
+#gizmo { position: absolute; left: 10px; bottom: 10px; width: 84px; height: 84px; pointer-events: none; }
+.hint {
+  position: absolute; left: 100px; right: 12px; bottom: 12px; margin: 0;
+  font-size: 12px; color: var(--muted); text-align: right;
+}
+.nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
+
+/* ---------- Panel ---------- */
+.panel {
+  min-width: 0; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px 18px 28px;
+  display: flex; flex-direction: column; gap: 26px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.head h1 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 700; font-size: 28px; letter-spacing: -0.01em; line-height: 1.1; text-wrap: balance; }
+.head p { margin: 0; color: var(--muted); max-width: 40ch; }
+h2 {
+  margin: 0 0 10px; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
+}
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.pbtn {
+  padding: 5px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel-2); font-size: 12.5px;
+}
+.pbtn:hover { border-color: var(--accent); }
+
+.shell { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; margin-bottom: 8px; background: var(--panel-2); }
+.shellhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.shellhead h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--sc); display: flex; align-items: center; gap: 8px; }
+.shellhead h3::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--sc); display: inline-block; }
+.shellmeta { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.shellall { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 2px 0; }
+.shellall:hover { color: var(--fg); }
+.sub { display: flex; align-items: flex-start; gap: 8px; padding-block: 4px; }
+.subbtn {
+  flex: 0 0 auto; min-width: 46px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--sc); border-radius: 7px; background: transparent; color: var(--sc);
+  font-family: var(--font-mono); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.subbtn[aria-pressed="true"] { background: var(--sc); color: #08101e; }
+.subbtn.partial { background: color-mix(in srgb, var(--sc) 30%, transparent); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.chip {
+  min-width: 30px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted);
+  font-family: var(--font-mono); font-size: 12px; cursor: pointer;
+}
+.chip:hover { border-color: var(--sc); color: var(--fg); }
+.chip[aria-pressed="true"] { border-color: var(--sc); background: color-mix(in srgb, var(--sc) 24%, transparent); color: var(--fg); }
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.row > span { color: var(--fg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { padding: 5px 12px; background: transparent; border: 0; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #0a1020; }
+.switch { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 0; background: none; border: 0; cursor: pointer; text-align: left; }
+.switch .track { flex: 0 0 auto; width: 34px; height: 20px; border-radius: 999px; background: var(--line); position: relative; transition: background 0.15s; }
+.switch .track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform 0.15s; }
+.switch[aria-checked="true"] .track { background: var(--accent); }
+.switch[aria-checked="true"] .track::after { transform: translateX(14px); background: #0a1020; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+.callout { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
+.callout b { font-weight: 600; color: var(--fg); }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+th { text-align: right; font-weight: 500; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); font-family: var(--font-body); font-size: 11px; white-space: nowrap; }
+td { text-align: right; padding: 5px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+td:first-child { font-weight: 500; }
+td .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.empty { color: var(--muted); font-style: italic; padding: 8px 0; }
+.note { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); max-width: 58ch; }
+#chart { display: block; width: 100%; height: 200px; }
+.reading { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.reading li { color: var(--muted); max-width: 58ch; }
+.reading li b { color: var(--fg); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch .track, .switch .track::after { transition: none; }
+}
+</style>
+
+<div class="app">
+  <main class="stage" id="stage">
+    <canvas id="gl" aria-label="Interactive 3D view of atomic orbitals. Drag to rotate, scroll to zoom."></canvas>
+    <div id="labels"></div>
+    <div class="hud">
+      <div class="hudgroup"><span class="hudlabel">Zoom to shell</span><span class="hudgroup" id="zoomBtns"></span></div>
+      <div class="hudgroup">
+        <button class="hbtn" id="btnSpin" aria-pressed="false">Spin</button>
+        <button class="hbtn" id="btnReset">Reset view</button>
+      </div>
+    </div>
+    <canvas id="gizmo" width="84" height="84" aria-hidden="true"></canvas>
+    <p class="hint">Drag to rotate · scroll or pinch to zoom · right-drag or two fingers to pan</p>
+    <div class="nogl" id="nogl" hidden>This browser could not start WebGL, which the 3D view needs. Try a recent version of Chrome, Firefox, Safari or Edge.</div>
+  </main>
+
+  <aside class="panel" id="panel">
+    <header class="head">
+      <h1>Orbital Atlas</h1>
+      <p>Where an electron is likely to be found, drawn at true relative size. Rotate it, zoom in, and switch orbitals on and off.</p>
+    </header>
+
+    <section aria-labelledby="h-orb">
+      <h2 id="h-orb">Orbitals</h2>
+      <div class="presets" id="presets"></div>
+      <div id="shells"></div>
+    </section>
+
+    <section aria-labelledby="h-view">
+      <h2 id="h-view">View</h2>
+      <div class="row">
+        <span>Colour by</span>
+        <div class="seg" role="group" aria-label="Colour mode">
+          <button id="modeShell" aria-pressed="true">Shell</button>
+          <button id="modePhase" aria-pressed="false">Phase (+ / −)</button>
+        </div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <button class="switch" role="switch" aria-checked="true" id="swBohr"><span class="track"></span><span>Bohr orbit rings (n² a₀)</span></button>
+      <button class="switch" role="switch" aria-checked="false" id="swCut"><span class="track"></span><span>Cut-away: hide the near half to see inside</span></button>
+    </section>
+
+    <section aria-labelledby="h-size">
+      <h2 id="h-size">How big is each one?</h2>
+      <p class="callout"><b>Bohr was right about three of them.</b> The most likely distance for 1s, 2p, 3d and 4f is exactly n² a₀, the Bohr radius of that shell. The other orbitals peak further out and have nodes.</p>
+      <div class="tablewrap">
+        <table id="tbl">
+          <thead><tr><th>Orbital</th><th>Peak (a₀)</th><th>Peak (pm)</th><th>Mean (a₀)</th><th>Radial nodes</th><th>Angular nodes</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <p class="note">Values are for a one-electron (hydrogen-like) atom. Peak is the radius with the highest chance of finding the electron. 1 a₀ = 52.9 pm. With more protons in the nucleus the same shapes shrink, roughly in proportion to 1/Z.</p>
+    </section>
+
+    <section aria-labelledby="h-rad">
+      <h2 id="h-rad">Chance of finding the electron at each distance</h2>
+      <canvas id="chart" aria-label="Radial probability curves for the selected orbitals"></canvas>
+      <p class="note">Each curve is scaled to its own peak so the positions are easy to compare. Dips to zero are radial nodes. Dashed vertical lines mark the Bohr radii. Line style: s solid, p dashed, d dotted, f dash-dot.</p>
+    </section>
+
+    <section aria-labelledby="h-read">
+      <h2 id="h-read">How to read the picture</h2>
+      <ul class="reading">
+        <li><b>Each dot is a possible position.</b> Dense regions are where the electron is found most often. The cloud is a probability, not a path.</li>
+        <li><b>Orange and blue are the sign of the wavefunction.</b> It is a mathematical phase, not a charge. Where the colour flips, the chance of finding the electron drops to zero. That surface is a node.</li>
+        <li><b>The nucleus is not to scale.</b> It is drawn as a dot, but it is about 60,000 times smaller than a₀.</li>
+      </ul>
+    </section>
+  </aside>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // <physics>
+  var A0_PM = 52.9177;
+
+  // Generalised Laguerre polynomial L_k^a(x) by recurrence.
+  function laguerre(k, a, x) {
+    if (k === 0) return 1;
+    var L0 = 1, L1 = 1 + a - x;
+    for (var j = 1; j < k; j++) {
+      var L2 = ((2 * j + 1 + a - x) * L1 - (j + a) * L0) / (j + 1);
+      L0 = L1; L1 = L2;
+    }
+    return L1;
+  }
+
+  // Hydrogen radial function R(n,l) up to a constant, r in units of a0.
+  function radial(n, l, r) {
+    var rho = 2 * r / n;
+    return Math.pow(rho, l) * Math.exp(-rho / 2) * laguerre(n - l - 1, 2 * l + 1, rho);
+  }
+
+  // Real angular functions (unit vector x, y, z in chemistry axes, z up).
+  var ANG = [
+    [{ sub: '', f: function () { return 1; } }],
+    [{ sub: 'x', f: function (x, y, z) { return x; } },
+     { sub: 'y', f: function (x, y, z) { return y; } },
+     { sub: 'z', f: function (x, y, z) { return z; } }],
+    [{ sub: 'z²', f: function (x, y, z) { return 3 * z * z - 1; } },
+     { sub: 'xz', f: function (x, y, z) { return x * z; } },
+     { sub: 'yz', f: function (x, y, z) { return y * z; } },
+     { sub: 'x²−y²', f: function (x, y, z) { return x * x - y * y; } },
+     { sub: 'xy', f: function (x, y, z) { return x * y; } }],
+    [{ sub: 'z³', f: function (x, y, z) { return z * (5 * z * z - 3); } },
+     { sub: 'xz²', f: function (x, y, z) { return x * (5 * z * z - 1); } },
+     { sub: 'yz²', f: function (x, y, z) { return y * (5 * z * z - 1); } },
+     { sub: 'xyz', f: function (x, y, z) { return x * y * z; } },
+     { sub: 'z(x²−y²)', f: function (x, y, z) { return z * (x * x - y * y); } },
+     { sub: 'x(x²−3y²)', f: function (x, y, z) { return x * (x * x - 3 * y * y); } },
+     { sub: 'y(3x²−y²)', f: function (x, y, z) { return y * (3 * x * x - y * y); } }]
+  ];
+
+  // Radial probability P(r) = r^2 R^2, normalised so its integral is 1.
+  function buildTable(n, l) {
+    var N = 4000, rmax = 3.4 * n * n + 14 * n, dr = rmax / N, i;
+    var P = new Float64Array(N + 1), cdf = new Float64Array(N + 1);
+    for (i = 0; i <= N; i++) { var v = radial(n, l, i * dr) * i * dr; P[i] = v * v; }
+    var norm = 0;
+    for (i = 1; i <= N; i++) norm += (P[i] + P[i - 1]) * 0.5 * dr;
+    for (i = 0; i <= N; i++) P[i] /= norm;
+    var mean = 0, pi = 0, pmax = 0;
+    for (i = 1; i <= N; i++) {
+      cdf[i] = cdf[i - 1] + (P[i] + P[i - 1]) * 0.5 * dr;
+      mean += ((i * dr) * P[i] + ((i - 1) * dr) * P[i - 1]) * 0.5 * dr;
+      if (P[i] > pmax) { pmax = P[i]; pi = i; }
+    }
+    var peak = pi * dr;
+    if (pi > 0 && pi < N) {
+      var a = P[pi - 1], b = P[pi], c = P[pi + 1], den = a - 2 * b + c;
+      if (den !== 0) peak = (pi + 0.5 * (a - c) / den) * dr;
+    }
+    var ext = rmax;
+    for (i = 0; i <= N; i++) { if (cdf[i] >= 0.995) { ext = i * dr; break; } }
+    return { n: n, l: l, N: N, dr: dr, P: P, cdf: cdf, peak: peak, pmax: pmax, mean: mean, ext: ext };
+  }
+
+  // Inverse-CDF sample of r.
+  function sampleR(t, u) {
+    var lo = 0, hi = t.N;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (t.cdf[mid] < u) lo = mid; else hi = mid; }
+    var c0 = t.cdf[lo], c1 = t.cdf[hi];
+    return (lo + (c1 > c0 ? (u - c0) / (c1 - c0) : 0)) * t.dr;
+  }
+  // </physics>
+
+  if (typeof THREE === 'undefined' || !THREE.OrbitControls) {
+    document.getElementById('nogl').hidden = false;
+    return;
+  }
+
+  /* ---------- Constants and state ---------- */
+  var SHELL_HEX = { 1: '#ffd36e', 2: '#ff7e5f', 3: '#4fd1ff', 4: '#b99cff' };
+  var COUNT = { 1: 4000, 2: 5500, 3: 7000, 4: 8500 };
+  var SUBN = ['s', 'p', 'd', 'f'];
+  var DASH = [[], [6, 3], [2, 3], [8, 3, 2, 3]];
+
+  var tables = {};
+  var n, l;
+  for (n = 1; n <= 4; n++) for (l = 0; l < n; l++) tables[n + '_' + l] = buildTable(n, l);
+
+  var active = new Set();      // keys like "3d2"
+  var built = {};              // key -> THREE.Points
+  var state = { phase: false, bohr: true, cut: false, spin: false };
+
+  var stage = document.getElementById('stage');
+  var glCanvas = document.getElementById('gl');
+
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+  } catch (e) {
+    document.getElementById('nogl').hidden = false;
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x060a12, 1);
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(45, 1, 0.05, 6000);
+  var DEFAULT_DIR = new THREE.Vector3(0.62, 0.42, 1).normalize();
+  camera.position.copy(DEFAULT_DIR).multiplyScalar(55);
+
+  var controls = new THREE.OrbitControls(camera, glCanvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 0.7;
+  controls.zoomSpeed = 0.9;
+  controls.minDistance = 0.6;
+  controls.maxDistance = 260;
+  controls.screenSpacePanning = true;
+  controls.autoRotateSpeed = 0.7;
+  var tween = null;
+  controls.addEventListener('start', function () { tween = null; });
+
+  var shared = {
+    uPx: { value: 800 },
+    uMode: { value: 0 },
+    uCut: { value: 0 },
+    uPos: { value: new THREE.Color('#ffb454') },
+    uNeg: { value: new THREE.Color('#4fc3ff') }
+  };
+
+  var VERT = [
+    'attribute float aSign;',
+    'uniform float uPx; uniform float uSize;',
+    'varying float vSign; varying vec3 vW;',
+    'void main(){',
+    '  vSign = aSign; vW = position;',
+    '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    '  gl_PointSize = clamp(uSize * uPx / -mv.z, 1.5, 18.0);',
+    '}'
+  ].join('\n');
+  var FRAG = [
+    'uniform vec3 uShell; uniform vec3 uPos; uniform vec3 uNeg;',
+    'uniform float uMode; uniform float uCut; uniform float uAlpha;',
+    'varying float vSign; varying vec3 vW;',
+    'void main(){',
+    '  if (uCut > 0.5 && vW.x > 0.0) discard;',
+    '  vec2 d = gl_PointCoord - 0.5;',
+    '  float r2 = dot(d, d) * 4.0;',
+    '  if (r2 > 1.0) discard;',
+    '  float a = exp(-3.2 * r2) * uAlpha;',
+    '  vec3 c = uMode < 0.5 ? uShell : (vSign > 0.0 ? uPos : uNeg);',
+    '  gl_FragColor = vec4(c, a);',
+    '}'
+  ].join('\n');
+
+  /* ---------- Orbital point clouds ---------- */
+  function ensureOrbital(nn, ll, mi) {
+    var key = nn + SUBN[ll] + mi;
+    if (built[key]) return built[key];
+    var t = tables[nn + '_' + ll], f = ANG[ll][mi].f, count = COUNT[nn];
+    var fmax = 0, k, g = 2.399963229728653;
+    for (k = 0; k < 4000; k++) {
+      var zz = 1 - 2 * (k + 0.5) / 4000, rr = Math.sqrt(1 - zz * zz), ph = k * g;
+      var val = Math.abs(f(rr * Math.cos(ph), rr * Math.sin(ph), zz));
+      if (val > fmax) fmax = val;
+    }
+    var pos = new Float32Array(count * 3), sg = new Float32Array(count);
+    k = 0;
+    while (k < count) {
+      var z = 2 * Math.random() - 1, p = 6.283185307 * Math.random(), s = Math.sqrt(1 - z * z);
+      var x = s * Math.cos(p), y = s * Math.sin(p);
+      var a = f(x, y, z) / fmax;
+      if (a * a < Math.random()) continue;
+      var r = sampleR(t, Math.random() * 0.995);
+      // chemistry (x, y, z up) -> three.js (x, z, -y), a proper rotation
+      pos[3 * k] = x * r; pos[3 * k + 1] = z * r; pos[3 * k + 2] = -y * r;
+      sg[k] = (a >= 0 ? 1 : -1) * (radial(nn, ll, r) >= 0 ? 1 : -1);
+      k++;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSign', new THREE.BufferAttribute(sg, 1));
+    var mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPx: shared.uPx, uMode: shared.uMode, uCut: shared.uCut, uPos: shared.uPos, uNeg: shared.uNeg,
+        uSize: { value: 0.008 * t.ext },
+        uAlpha: { value: 0.46 + 0.07 * (nn - 1) },
+        uShell: { value: new THREE.Color(SHELL_HEX[nn]) }
+      },
+      vertexShader: VERT, fragmentShader: FRAG,
+      transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending
+    });
+    var pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.visible = false;
+    scene.add(pts);
+    built[key] = pts;
+    return pts;
+  }
+
+  /* ---------- Nucleus, rings, stars ---------- */
+  function glowTexture(inner, outer) {
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, inner); gr.addColorStop(0.35, outer); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  var nucGeo = new THREE.BufferGeometry();
+  nucGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0]), 3));
+  var nucleus = new THREE.Points(nucGeo, new THREE.PointsMaterial({
+    size: 12, sizeAttenuation: false, map: glowTexture('rgba(255,255,255,1)', 'rgba(255,240,220,0.55)'),
+    transparent: true, depthTest: false, depthWrite: false
+  }));
+  nucleus.frustumCulled = false;
+  scene.add(nucleus);
+
+  var starPos = new Float32Array(900 * 3), i;
+  for (i = 0; i < 900; i++) {
+    var zs = 2 * Math.random() - 1, ps = 6.283185 * Math.random(), ss = Math.sqrt(1 - zs * zs);
+    starPos[3 * i] = 2500 * ss * Math.cos(ps); starPos[3 * i + 1] = 2500 * zs; starPos[3 * i + 2] = 2500 * ss * Math.sin(ps);
+  }
+  var starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  var stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+    size: 1.4, sizeAttenuation: false, color: 0x8da2cf, transparent: true, opacity: 0.55, depthWrite: false
+  }));
+  stars.frustumCulled = false;
+  scene.add(stars);
+
+  var rings = {}, ringLabels = {}, labelsEl = document.getElementById('labels');
+  for (n = 1; n <= 4; n++) {
+    var R = n * n, pts = [];
+    for (i = 0; i <= 256; i++) { var a2 = i / 256 * 6.283185307; pts.push(new THREE.Vector3(R * Math.cos(a2), 0, R * Math.sin(a2))); }
+    var ring = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: new THREE.Color(SHELL_HEX[n]), transparent: true, opacity: 0.5, depthTest: false })
+    );
+    ring.frustumCulled = false;
+    scene.add(ring);
+    rings[n] = ring;
+    var lab = document.createElement('div');
+    lab.className = 'ringlab';
+    lab.style.color = SHELL_HEX[n];
+    lab.textContent = 'n = ' + n + ' · ' + R + ' a₀ · ' + (R * A0_PM).toFixed(R * A0_PM < 100 ? 1 : 0) + ' pm';
+    labelsEl.appendChild(lab);
+    ringLabels[n] = { el: lab, theta: 0.5 + n * 0.95 };
+  }
+
+  /* ---------- Resize ---------- */
+  function resize() {
+    var w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    shared.uPx.value = renderer.domElement.height / (2 * Math.tan(22.5 * Math.PI / 180));
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- Camera moves ---------- */
+  function flyTo(dir, dist) {
+    var from = camera.position.clone();
+    tween = {
+      t0: performance.now(), dur: 850,
+      d0: from.clone().normalize(), r0: from.length(),
+      d1: dir.clone().normalize(), r1: dist
+    };
+    controls.target.set(0, 0, 0);
+  }
+  function stepTween(now) {
+    if (!tween) return;
+    var k = Math.min(1, (now - tween.t0) / tween.dur), e = 1 - Math.pow(1 - k, 3);
+    var d = tween.d0.clone().lerp(tween.d1, e).normalize();
+    var r = Math.exp(Math.log(tween.r0) + (Math.log(tween.r1) - Math.log(tween.r0)) * e);
+    camera.position.copy(d.multiplyScalar(r));
+    if (k === 1) tween = null;
+  }
+  function currentDir() { return camera.position.clone().sub(controls.target).normalize(); }
+  function fitDist() {
+    var pk = 1.2;
+    active.forEach(function (key) { var t = tables[key.charAt(0) + '_' + SUBN.indexOf(key.charAt(1))]; if (t.peak > pk) pk = t.peak; });
+    return pk * 4.2 / Math.min(1, camera.aspect);
+  }
+
+  /* ---------- Panel UI ---------- */
+  var shellsEl = document.getElementById('shells');
+  var chipEls = [], subEls = [];
+
+  function keysOf(nn, ll) {
+    var out = [];
+    for (var m = 0; m < ANG[ll].length; m++) out.push(nn + SUBN[ll] + m);
+    return out;
+  }
+  function toggleKeys(keys) {
+    var all = keys.every(function (k) { return active.has(k); });
+    keys.forEach(function (k) {
+      if (all) active.delete(k); else active.add(k);
+    });
+    refresh();
+  }
+  function parse(key) { return { n: +key.charAt(0), l: SUBN.indexOf(key.charAt(1)), m: +key.slice(2) }; }
+
+  for (n = 1; n <= 4; n++) (function (nn) {
+    var card = document.createElement('section');
+    card.className = 'shell';
+    card.style.setProperty('--sc', 'var(--s' + nn + ')');
+    var head = document.createElement('div');
+    head.className = 'shellhead';
+    var h3 = document.createElement('h3'); h3.textContent = 'Shell n = ' + nn;
+    var meta = document.createElement('span'); meta.className = 'shellmeta';
+    meta.textContent = 'Bohr radius ' + nn * nn + ' a₀ · ' + (nn * nn * A0_PM).toFixed(0) + ' pm';
+    var all = document.createElement('button'); all.className = 'shellall'; all.type = 'button';
+    all.textContent = 'toggle shell';
+    var shellKeys = [];
+    for (var ll = 0; ll < nn; ll++) shellKeys = shellKeys.concat(keysOf(nn, ll));
+    all.addEventListener('click', function () { toggleKeys(shellKeys); });
+    head.appendChild(h3); head.appendChild(meta); head.appendChild(all);
+    card.appendChild(head);
+
+    for (var l2 = 0; l2 < nn; l2++) (function (ll2) {
+      var row = document.createElement('div'); row.className = 'sub';
+      var sb = document.createElement('button');
+      sb.className = 'subbtn'; sb.type = 'button';
+      sb.textContent = nn + SUBN[ll2];
+      sb.setAttribute('aria-pressed', 'false');
+      sb.title = 'Toggle all ' + nn + SUBN[ll2] + ' orbitals';
+      var ks = keysOf(nn, ll2);
+      sb.addEventListener('click', function () { toggleKeys(ks); });
+      subEls.push({ el: sb, keys: ks });
+      row.appendChild(sb);
+      if (ll2 > 0) {
+        var chips = document.createElement('div'); chips.className = 'chips';
+        ks.forEach(function (key, mi) {
+          var c = document.createElement('button');
+          c.className = 'chip'; c.type = 'button';
+          c.textContent = ANG[ll2][mi].sub;
+          c.title = nn + SUBN[ll2] + ' ' + ANG[ll2][mi].sub;
+          c.setAttribute('aria-pressed', 'false');
+          c.addEventListener('click', function () { toggleKeys([key]); });
+          chipEls.push({ el: c, key: key });
+          chips.appendChild(c);
+        });
+        row.appendChild(chips);
+      }
+      card.appendChild(row);
+    })(l2);
+    shellsEl.appendChild(card);
+  })(n);
+
+  var presetsEl = document.getElementById('presets');
+  function setWhere(pred, frame) {
+    active.clear();
+    for (var nn = 1; nn <= 4; nn++) for (var ll = 0; ll < nn; ll++) {
+      if (pred(nn, ll)) keysOf(nn, ll).forEach(function (k) { active.add(k); });
+    }
+    refresh();
+    if (frame && active.size) flyTo(currentDir(), fitDist());
+  }
+  [
+    ['Atom, n = 1–3', function (nn) { return nn <= 3; }],
+    ['All s', function (nn, ll) { return ll === 0; }],
+    ['All p', function (nn, ll) { return ll === 1; }],
+    ['All d', function (nn, ll) { return ll === 2; }],
+    ['All f', function (nn, ll) { return ll === 3; }],
+    ['Everything', function () { return true; }],
+    ['Clear', function () { return false; }]
+  ].forEach(function (p) {
+    var b = document.createElement('button'); b.className = 'pbtn'; b.type = 'button'; b.textContent = p[0];
+    b.addEventListener('click', function () { setWhere(p[1], true); });
+    presetsEl.appendChild(b);
+  });
+
+  var zoomEl = document.getElementById('zoomBtns');
+  for (n = 1; n <= 4; n++) (function (nn) {
+    var b = document.createElement('button'); b.className = 'hbtn'; b.type = 'button'; b.textContent = nn;
+    b.title = 'Zoom to shell ' + nn;
+    b.addEventListener('click', function () { flyTo(currentDir(), 5.2 * nn * nn); });
+    zoomEl.appendChild(b);
+  })(n);
+
+  function bindSwitch(id, key, cb) {
+    var el = document.getElementById(id);
+    el.addEventListener('click', function () {
+      state[key] = !state[key];
+      el.setAttribute('aria-checked', String(state[key]));
+      cb();
+    });
+  }
+  bindSwitch('swBohr', 'bohr', function () { refresh(); });
+  bindSwitch('swCut', 'cut', function () { shared.uCut.value = state.cut ? 1 : 0; });
+
+  var mShell = document.getElementById('modeShell'), mPhase = document.getElementById('modePhase');
+  function setMode(phase) {
+    state.phase = phase;
+    shared.uMode.value = phase ? 1 : 0;
+    mShell.setAttribute('aria-pressed', String(!phase));
+    mPhase.setAttribute('aria-pressed', String(phase));
+    renderLegend();
+  }
+  mShell.addEventListener('click', function () { setMode(false); });
+  mPhase.addEventListener('click', function () { setMode(true); });
+
+  function renderLegend() {
+    var el = document.getElementById('legend');
+    if (state.phase) {
+      el.innerHTML = '<span><i style="background:var(--pos)"></i>positive lobe</span><span><i style="background:var(--neg)"></i>negative lobe</span>';
+    } else {
+      el.innerHTML = [1, 2, 3, 4].map(function (k) { return '<span><i style="background:var(--s' + k + ')"></i>n = ' + k + '</span>'; }).join('');
+    }
+  }
+
+  var spinBtn = document.getElementById('btnSpin');
+  function setSpin(on) {
+    state.spin = on; controls.autoRotate = on;
+    spinBtn.setAttribute('aria-pressed', String(on));
+  }
+  spinBtn.addEventListener('click', function () { setSpin(!state.spin); });
+  document.getElementById('btnReset').addEventListener('click', function () {
+    flyTo(DEFAULT_DIR, active.size ? fitDist() : 55);
+  });
+  setSpin(!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+
+  /* ---------- Table and chart ---------- */
+  function activeSubshells() {
+    var seen = {}, list = [];
+    active.forEach(function (key) {
+      var p = parse(key), id = p.n + '_' + p.l;
+      if (!seen[id]) { seen[id] = true; list.push(tables[id]); }
+    });
+    list.sort(function (a, b) { return a.n - b.n || a.l - b.l; });
+    return list;
+  }
+
+  function renderTable(subs) {
+    var body = document.getElementById('tbody');
+    if (!subs.length) {
+      body.innerHTML = '<tr><td colspan="6" class="empty">Pick an orbital to see its size.</td></tr>';
+      return;
+    }
+    body.innerHTML = subs.map(function (t) {
+      return '<tr><td><span class="dot" style="background:' + SHELL_HEX[t.n] + '"></span>' + t.n + SUBN[t.l] + '</td>' +
+        '<td>' + t.peak.toFixed(2) + '</td><td>' + (t.peak * A0_PM).toFixed(0) + '</td>' +
+        '<td>' + t.mean.toFixed(2) + '</td><td>' + (t.n - t.l - 1) + '</td><td>' + t.l + '</td></tr>';
+    }).join('');
+  }
+
+  var chart = document.getElementById('chart');
+  var cs = getComputedStyle(document.documentElement);
+  var C_MUTED = cs.getPropertyValue('--muted').trim() || '#8fa0bf';
+  var C_LINE = cs.getPropertyValue('--line').trim() || '#1f2b46';
+
+  function niceStep(span) {
+    var raw = span / 6, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+    return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag;
+  }
+
+  function drawChart(subs) {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var W = chart.clientWidth, H = chart.clientHeight;
+    if (!W || !H) return;
+    chart.width = Math.round(W * dpr); chart.height = Math.round(H * dpr);
+    var g = chart.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+    if (!subs.length) {
+      g.fillStyle = C_MUTED; g.textAlign = 'center';
+      g.fillText('Pick an orbital to see its curve.', W / 2, H / 2);
+      return;
+    }
+    var xmax = 0;
+    subs.forEach(function (t) { xmax = Math.max(xmax, t.ext, t.n * t.n * 1.15); });
+    var step = niceStep(xmax);
+    xmax = Math.ceil(xmax / step) * step;
+    var L = 10, Rr = W - 12, T = 22, B = H - 24;
+    var X = function (r) { return L + (r / xmax) * (Rr - L); };
+    var Y = function (v) { return B - v * (B - T); };
+
+    g.strokeStyle = C_LINE; g.lineWidth = 1; g.fillStyle = C_MUTED; g.textAlign = 'center';
+    for (var v = 0; v <= xmax + 1e-9; v += step) {
+      g.beginPath(); g.moveTo(X(v) + 0.5, T); g.lineTo(X(v) + 0.5, B); g.stroke();
+      g.fillText(String(Math.round(v * 100) / 100), X(v), B + 14);
+    }
+    g.textAlign = 'right'; g.fillText('r (a₀)', Rr, H - 2);
+    g.beginPath(); g.moveTo(L, B + 0.5); g.lineTo(Rr, B + 0.5); g.stroke();
+
+    var shellsShown = {};
+    subs.forEach(function (t) { shellsShown[t.n] = true; });
+    g.setLineDash([3, 4]); g.textAlign = 'center';
+    Object.keys(shellsShown).forEach(function (k) {
+      var nn = +k, x = X(nn * nn);
+      g.strokeStyle = SHELL_HEX[nn]; g.globalAlpha = 0.55;
+      g.beginPath(); g.moveTo(x, T - 6); g.lineTo(x, B); g.stroke();
+      g.globalAlpha = 1; g.fillStyle = SHELL_HEX[nn];
+      g.fillText('n=' + nn, x, T - 9);
+    });
+    g.setLineDash([]);
+
+    subs.forEach(function (t) {
+      var col = SHELL_HEX[t.n], pts = 220, j;
+      g.beginPath();
+      for (j = 0; j <= pts; j++) {
+        var r = (j / pts) * xmax, idx = Math.min(t.N, Math.round(r / t.dr));
+        var y = Y(t.P[idx] / t.pmax);
+        if (j === 0) g.moveTo(X(r), y); else g.lineTo(X(r), y);
+      }
+      g.strokeStyle = col; g.lineWidth = 1.8; g.setLineDash(DASH[t.l]); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = col; g.textAlign = 'center';
+      g.fillText(t.n + SUBN[t.l], X(t.peak), Y(1) - 5 - (t.l * 0));
+    });
+  }
+
+  if (window.ResizeObserver) new ResizeObserver(function () { drawChart(activeSubshells()); }).observe(chart);
+
+  /* ---------- Refresh everything that depends on the selection ---------- */
+  function refresh() {
+    active.forEach(function (key) { var p = parse(key); ensureOrbital(p.n, p.l, p.m); });
+    Object.keys(built).forEach(function (key) { built[key].visible = active.has(key); });
+    chipEls.forEach(function (c) { c.el.setAttribute('aria-pressed', String(active.has(c.key))); });
+    subEls.forEach(function (s) {
+      var count = s.keys.filter(function (k) { return active.has(k); }).length;
+      s.el.setAttribute('aria-pressed', String(count === s.keys.length));
+      s.el.classList.toggle('partial', count > 0 && count < s.keys.length);
+    });
+    var subs = activeSubshells(), shellOn = {};
+    subs.forEach(function (t) { shellOn[t.n] = true; });
+    for (var nn = 1; nn <= 4; nn++) rings[nn].visible = state.bohr && !!shellOn[nn];
+    renderTable(subs);
+    drawChart(subs);
+  }
+
+  /* ---------- Axis gizmo and ring labels ---------- */
+  var gizmo = document.getElementById('gizmo');
+  var gctx = gizmo.getContext('2d');
+  var AXES = [
+    { t: 'x', v: new THREE.Vector3(1, 0, 0), c: '#ff6b6b' },
+    { t: 'y', v: new THREE.Vector3(0, 0, -1), c: '#6bdc8f' },
+    { t: 'z', v: new THREE.Vector3(0, 1, 0), c: '#6ba8ff' }
+  ];
+  var qInv = new THREE.Quaternion();
+  function drawGizmo() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2), S = 84;
+    if (gizmo.width !== S * dpr) { gizmo.width = S * dpr; gizmo.height = S * dpr; }
+    gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gctx.clearRect(0, 0, S, S);
+    qInv.copy(camera.quaternion).invert();
+    var items = AXES.map(function (a) { var v = a.v.clone().applyQuaternion(qInv); return { t: a.t, c: a.c, x: v.x, y: v.y, z: v.z }; });
+    items.sort(function (a, b) { return a.z - b.z; });
+    gctx.font = '600 11px "IBM Plex Mono", monospace'; gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
+    items.forEach(function (it) {
+      var cx = S / 2, cy = S / 2, L = 26, ex = cx + it.x * L, ey = cy - it.y * L;
+      gctx.globalAlpha = it.z < -0.2 ? 0.5 : 1;
+      gctx.strokeStyle = it.c; gctx.lineWidth = 2;
+      gctx.beginPath(); gctx.moveTo(cx, cy); gctx.lineTo(ex, ey); gctx.stroke();
+      gctx.fillStyle = it.c; gctx.fillText(it.t, cx + it.x * (L + 9), cy - it.y * (L + 9));
+    });
+    gctx.globalAlpha = 1;
+  }
+
+  var tmp = new THREE.Vector3();
+  function updateLabels() {
+    var w = stage.clientWidth, h = stage.clientHeight;
+    tmp.set(0, 0, 0).project(camera);
+    var ox = (tmp.x * 0.5 + 0.5) * w, oy = (-tmp.y * 0.5 + 0.5) * h;
+    for (var nn = 1; nn <= 4; nn++) {
+      var rl = ringLabels[nn], show = rings[nn].visible;
+      if (!show) { rl.el.style.display = 'none'; continue; }
+      var Rr = nn * nn;
+      tmp.set(Rr * Math.cos(rl.theta), 0, Rr * Math.sin(rl.theta)).project(camera);
+      var x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h;
+      var far = Math.hypot(x - ox, y - oy) < 26 || tmp.z > 1 || x < 0 || x > w || y < 0 || y > h;
+      if (far) { rl.el.style.display = 'none'; continue; }
+      rl.el.style.display = 'block';
+      rl.el.style.transform = 'translate(' + Math.round(x + 6) + 'px,' + Math.round(y - 8) + 'px)';
+    }
+  }
+
+  /* ---------- Go ---------- */
+  setWhere(function (nn) { return nn <= 3; }, false);
+  renderLegend();
+  flyTo(DEFAULT_DIR, fitDist());
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    stepTween(now);
+    controls.update();
+    renderer.render(scene, camera);
+    updateLabels();
+    drawGizmo();
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+
+</body></html>
